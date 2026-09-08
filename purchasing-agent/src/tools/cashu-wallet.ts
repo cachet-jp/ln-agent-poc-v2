@@ -11,6 +11,7 @@ import {
 } from "../lib/cashu-client.js";
 import { payBolt11 } from "../lib/payment-strategy.js";
 import { jsonResponse, errorResponse, withErrorHandler } from "../lib/tool-helpers.js";
+import { appendOrderLog, safeAppendOrderLog } from "../lib/order-log.js";
 import { renderTextQr } from "../lib/qr.js";
 
 const formatSats = (n: number) =>
@@ -50,7 +51,24 @@ export function registerCashuTools(server: McpServer): void {
       withErrorHandler(async () => {
         // User-paste flow: the user is the source of truth for the invoice, so
         // no expectedSats. MAX_SPEND_SATS and preimage checks still apply.
+        // This is also where an invoice created OUTSIDE this server (e.g. by
+        // the Bitrefill CLI) gets paid, so the bolt11 breadcrumb is the only
+        // durable link back to that order. Written before the melt: if it
+        // can't be persisted, abort while aborting is still free.
+        await appendOrderLog({
+          provider: "cashu",
+          event: "melt_requested",
+          bolt11,
+        });
         const result = await payBolt11(bolt11);
+        await safeAppendOrderLog({
+          provider: "cashu",
+          event: "payment_sent",
+          bolt11,
+          satsPaid: result.amount,
+          feeSats: result.fee,
+          status: "paid",
+        });
         return {
           success: true,
           amount: formatSats(result.amount),
