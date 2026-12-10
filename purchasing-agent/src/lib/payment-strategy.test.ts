@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { createHash } from "node:crypto";
 
 vi.mock("dotenv", () => ({ config: () => {} }));
 
@@ -8,17 +9,23 @@ vi.mock("./cashu-client.js", () => ({
 }));
 
 const mockDecodeBolt11Sats = vi.fn<(b: string) => number>();
+const mockDecodePaymentHash = vi.fn<(b: string) => string>();
 vi.mock("./bolt11-amount.js", () => ({
   decodeBolt11Sats: (...args: unknown[]) =>
     mockDecodeBolt11Sats(...(args as [string])),
+  decodeBolt11PaymentHash: (...args: unknown[]) =>
+    mockDecodePaymentHash(...(args as [string])),
 }));
+
+const PREIMAGE = "11".repeat(32);
+const PAYMENT_HASH = createHash("sha256").update(Buffer.from(PREIMAGE, "hex")).digest("hex");
 
 const SAMPLE_BOLT11 =
   "lnbc10u1pjexampleinvoice0000000000000000000000000000000000000000000000";
 
 const cashuResult = {
   paid: true,
-  preimage: "cashu-preimage-xyz",
+  preimage: PREIMAGE,
   amount: 1000,
   fee: 5,
 };
@@ -29,6 +36,7 @@ describe("payBolt11", () => {
     vi.clearAllMocks();
     mockMeltTokens.mockResolvedValue(cashuResult);
     mockDecodeBolt11Sats.mockReturnValue(1000);
+    mockDecodePaymentHash.mockReturnValue(PAYMENT_HASH);
   });
 
   it("pays via Cashu melt and returns result", async () => {
@@ -37,7 +45,7 @@ describe("payBolt11", () => {
 
     expect(mockMeltTokens).toHaveBeenCalledWith(SAMPLE_BOLT11);
     expect(result).toEqual({
-      preimage: "cashu-preimage-xyz",
+      preimage: PREIMAGE,
       amount: 1000,
       txid: "",
       method: "cashu",
@@ -72,6 +80,32 @@ describe("payBolt11", () => {
 
     expect(result.preimage).toBe("");
     expect(result.amount).toBe(500);
+  });
+
+  describe("preimage verification", () => {
+    it("throws when the mint's preimage does not hash to the payment hash", async () => {
+      mockMeltTokens.mockResolvedValue({ ...cashuResult, preimage: "22".repeat(32) });
+
+      const { payBolt11 } = await import("./payment-strategy.js");
+      await expect(payBolt11(SAMPLE_BOLT11)).rejects.toThrow(/does not match the invoice's payment hash/);
+    });
+
+    it("throws when the preimage is not 32 bytes of hex", async () => {
+      mockMeltTokens.mockResolvedValue({ ...cashuResult, preimage: "not-hex" });
+
+      const { payBolt11 } = await import("./payment-strategy.js");
+      await expect(payBolt11(SAMPLE_BOLT11)).rejects.toThrow(/payment hash/);
+    });
+
+    it("refuses a malformed invoice before melting", async () => {
+      mockDecodePaymentHash.mockImplementation(() => {
+        throw new Error("bolt11 invoice has invalid bech32 checksum");
+      });
+
+      const { payBolt11 } = await import("./payment-strategy.js");
+      await expect(payBolt11(SAMPLE_BOLT11)).rejects.toThrow(/checksum/);
+      expect(mockMeltTokens).not.toHaveBeenCalled();
+    });
   });
 
   describe("expectedSats amount validation", () => {

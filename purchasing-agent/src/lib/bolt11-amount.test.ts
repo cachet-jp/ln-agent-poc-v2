@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { decodeBolt11Sats } from "./bolt11-amount.js";
+import { decodeBolt11Sats, decodeBolt11PaymentHash } from "./bolt11-amount.js";
 
 describe("decodeBolt11Sats", () => {
   describe("multiplier scaling", () => {
@@ -84,5 +84,34 @@ describe("decodeBolt11Sats", () => {
     it("decodes a typical vendor invoice (Kyash ¥500 ≈ 5,000 sats encoded as 50000n)", () => {
       expect(decodeBolt11Sats("lnbc50000n1pjexample")).toBe(5_000);
     });
+  });
+});
+
+describe("decodeBolt11PaymentHash", () => {
+  // Test vector from the BOLT 11 spec ("Please make a donation of any amount
+  // using payment_hash 0001020304... to me @03e7156ae3...").
+  const SPEC_INVOICE =
+    "lnbc1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdpl2pkx2ctnv5sxxmmwwd5kgetjypeh2ursdae8g6twvus8g6rfwvs8qun0dfjkxaq9qrsgq357wnc5r2ueh7ck6q93dj32dlqnls087fxdwk8qakdyafkq3yap9us6v52vjjsrvywa6rt52cm9r9zqt8r2t7mlcwspyetp5h2tztugp9lfyql";
+  const SPEC_HASH = "0001020304050607080900010203040506070809000102030405060708090102";
+
+  it("extracts the payment hash from the spec vector", () => {
+    expect(decodeBolt11PaymentHash(SPEC_INVOICE)).toBe(SPEC_HASH);
+  });
+
+  it("accepts the all-uppercase form", () => {
+    expect(decodeBolt11PaymentHash(SPEC_INVOICE.toUpperCase())).toBe(SPEC_HASH);
+  });
+
+  it("rejects a corrupted invoice via the bech32 checksum", () => {
+    const corrupted = SPEC_INVOICE.replace("pp5qqqsyqcyq5rqwz", "pp5qqqsyqcyq5rqwy");
+    expect(() => decodeBolt11PaymentHash(corrupted)).toThrow(/checksum/);
+  });
+
+  it("rejects mixed case", () => {
+    expect(() => decodeBolt11PaymentHash("Ln" + SPEC_INVOICE.slice(2))).toThrow(/mixed case/);
+  });
+
+  it("rejects an invoice without a separator", () => {
+    expect(() => decodeBolt11PaymentHash("lnbc")).toThrow(/separator/);
   });
 });

@@ -7,7 +7,7 @@
  *   - multiplier: m=10⁻³ BTC, u=10⁻⁶, n=10⁻⁹, p=10⁻¹² (BTC base unit if absent)
  *   - separator:  the **last** `1` in the string (bech32 charset omits `1`).
  *
- * We only need the amount, so signature/payload decoding is intentionally not
+ * This reads only the HRP, so signature/payload decoding is intentionally not
  * performed here — keeps the audit surface to ~30 lines of integer arithmetic.
  */
 
@@ -75,4 +75,101 @@ export function decodeBolt11Sats(bolt11: string): number {
     throw new Error(`bolt11 sats amount out of safe integer range (${sats}) — refusing to pay`);
   }
   return sats;
+}
+
+const BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+const BECH32_GENERATORS = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+const TIMESTAMP_WORDS = 7;
+const SIGNATURE_WORDS = 104;
+const TAG_PAYMENT_HASH = 1;
+const PAYMENT_HASH_WORDS = 52;
+
+function bech32Polymod(values: number[]): number {
+  let chk = 1;
+  for (const v of values) {
+    const top = chk >>> 25;
+    chk = ((chk & 0x1ffffff) << 5) ^ v;
+    for (let i = 0; i < 5; i++) {
+      if ((top >>> i) & 1) chk ^= BECH32_GENERATORS[i];
+    }
+  }
+  return chk;
+}
+
+/**
+ * Extract the payment hash (hex) from a BOLT11 invoice's `p` tagged field.
+ *
+ * Used to check a mint-returned preimage: sha256(preimage) must equal this, or
+ * the mint's "PAID" is unproven. The bech32 checksum is verified so a corrupted
+ * invoice can't yield an arbitrary hash; the node signature is not (we only
+ * need the hash the invoice commits to, not who issued it).
+ */
+export function decodeBolt11PaymentHash(bolt11: string): string {
+  if (typeof bolt11 !== "string" || bolt11.length === 0) {
+    throw new Error("bolt11 invoice is empty");
+  }
+  if (bolt11 !== bolt11.toLowerCase() && bolt11 !== bolt11.toUpperCase()) {
+    throw new Error("bolt11 invoice has mixed case");
+  }
+  const lower = bolt11.toLowerCase();
+  const sepIdx = lower.lastIndexOf("1");
+  if (sepIdx <= 0) {
+    throw new Error("bolt11 invoice missing bech32 separator");
+  }
+  const hrp = lower.substring(0, sepIdx);
+  const words: number[] = [];
+  for (const ch of lower.substring(sepIdx + 1)) {
+    const w = BECH32_CHARSET.indexOf(ch);
+    if (w === -1) throw new Error("bolt11 invoice has invalid bech32 character");
+    words.push(w);
+  }
+  const hrpExpanded = [
+    ...[...hrp].map((c) => c.charCodeAt(0) >> 5),
+    0,
+    ...[...hrp].map((c) => c.charCodeAt(0) & 31),
+  ];
+  if (bech32Polymod([...hrpExpanded, ...words]) !== 1) {
+    throw new Error("bolt11 invoice has invalid bech32 checksum");
+  }
+
+  const data = words.slice(0, -6);
+  const end = data.length - SIGNATURE_WORDS;
+  if (end < TIMESTAMP_WORDS) {
+    throw new Error("bolt11 invoice is too short");
+  }
+
+  const hashes: string[] = [];
+  let i = TIMESTAMP_WORDS;
+  while (i < end) {
+    if (i + 3 > end) throw new Error("bolt11 invoice has a truncated tagged field");
+    const type = data[i];
+    const len = data[i + 1] * 32 + data[i + 2];
+    const start = i + 3;
+    if (start + len > end) throw new Error("bolt11 invoice has a truncated tagged field");
+    // BOLT 11: a reader MUST skip a `p` field whose length isn't 52 words.
+    if (type === TAG_PAYMENT_HASH && len === PAYMENT_HASH_WORDS) {
+      hashes.push(wordsToHex(data.slice(start, start + len)));
+    }
+    i = start + len;
+  }
+  if (hashes.length !== 1) {
+    throw new Error(`bolt11 invoice must have exactly one payment hash (found ${hashes.length})`);
+  }
+  return hashes[0];
+}
+
+function wordsToHex(words: number[]): string {
+  let acc = 0;
+  let bits = 0;
+  const bytes: number[] = [];
+  for (const w of words) {
+    acc = (acc << 5) | w;
+    bits += 5;
+    while (bits >= 8) {
+      bits -= 8;
+      bytes.push((acc >> bits) & 0xff);
+    }
+    acc &= (1 << bits) - 1;
+  }
+  return Buffer.from(bytes).toString("hex");
 }

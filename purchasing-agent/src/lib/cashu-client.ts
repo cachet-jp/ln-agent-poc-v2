@@ -13,6 +13,7 @@ import { getCashuConfig } from "./cashu-config.js";
 import { normalizeCashuTokenEncoding } from "./cashu-token-normalize.js";
 import { getConfig } from "./config.js";
 import { renderBolt11Qr } from "./qr.js";
+import { decodeBolt11Sats } from "./bolt11-amount.js";
 import {
   loadProofs,
   addProofs,
@@ -173,31 +174,36 @@ export async function meltTokens(bolt11: string): Promise<MeltResult> {
   await assertStoreReady();
   const { MAX_SPEND_SATS } = getConfig();
 
+  // Absolute spend ceiling, decided locally from the invoice before any mint
+  // is contacted. Mint-reported quote amounts can't be the basis: any mint a
+  // received token pointed at is a candidate here, and a rogue one could
+  // under-report its quote to pass the check, then force a skip to the next
+  // (honest) mint, which would pay the real amount unchecked.
+  const invoiceSats = decodeBolt11Sats(bolt11);
+  if (invoiceSats > MAX_SPEND_SATS) {
+    throw new Error(
+      `Payment of ${invoiceSats} sats exceeds MAX_SPEND_SATS (${MAX_SPEND_SATS}) — refusing to pay. ` +
+        `Raise MAX_SPEND_SATS to authorize larger single payments.`,
+    );
+  }
+
   const candidates = orderMintsForSpend(await getMintBalances());
   if (candidates.length === 0) {
     throw new Error("No Cashu balance available to pay this invoice.");
   }
 
-  let amountChecked = false;
   let shortfall = "";
   for (const cand of candidates) {
     const wallet = await getCashuWallet(cand.mintUrl);
 
-    // 1. Get melt quote (amount + fee estimate). The amount is the invoice's,
-    //    identical across mints; only fee_reserve differs.
+    // 1. Get melt quote (amount + fee estimate).
     const meltQuote = await wallet.createMeltQuoteBolt11(bolt11);
 
-    // Absolute spend ceiling: the mint-decoded quote amount is the real number
-    // of sats leaving the wallet. Gate it against MAX_SPEND_SATS — the single
-    // money-exit point — before paying. Check once (amount is mint-independent).
-    if (!amountChecked) {
-      if (meltQuote.amount > MAX_SPEND_SATS) {
-        throw new Error(
-          `Payment of ${meltQuote.amount} sats exceeds MAX_SPEND_SATS (${MAX_SPEND_SATS}) — refusing to pay. ` +
-            `Raise MAX_SPEND_SATS to authorize larger single payments.`,
-        );
-      }
-      amountChecked = true;
+    // An honest mint quotes exactly the invoice amount; anything else means
+    // the mint is lying about what it will pay, so never melt through it.
+    if (meltQuote.amount !== invoiceSats) {
+      shortfall = `mint ${cand.mintUrl}: quoted ${meltQuote.amount} sats for a ${invoiceSats} sat invoice (rejected)`;
+      continue;
     }
 
     const totalNeeded = meltQuote.amount + meltQuote.fee_reserve;
@@ -206,7 +212,9 @@ export async function meltTokens(bolt11: string): Promise<MeltResult> {
     const allProofs = await loadProofs(cand.mintUrl);
     const totalAvailable = allProofs.reduce((sum, p) => sum + p.amount, 0);
     if (totalAvailable < totalNeeded) {
-      shortfall = `mint ${cand.mintUrl}: need ${totalNeeded} sats, have ${totalAvailable}`;
+      shortfall =
+        `mint ${cand.mintUrl}: need ${totalNeeded} sats ` +
+        `(${meltQuote.amount} + ${meltQuote.fee_reserve} fee reserve), have ${totalAvailable}`;
       continue; // try the next mint
     }
 
@@ -236,6 +244,9 @@ export async function meltTokens(bolt11: string): Promise<MeltResult> {
     };
   }
 
+  if (candidates.length === 1) {
+    throw new Error(`Cannot pay this invoice — ${shortfall}.`);
+  }
   const total = candidates.reduce((sum, m) => sum + m.balance, 0);
   throw new Error(
     `No single mint can cover this invoice — Cashu can't combine balances across mints in one payment ` +

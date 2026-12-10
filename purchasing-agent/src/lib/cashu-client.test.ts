@@ -169,6 +169,42 @@ describe("cashu-client", () => {
     });
   });
 
+  describe("meltTokens against a rogue mint", () => {
+    it("checks MAX_SPEND_SATS on the invoice itself, not on a mint's quote", async () => {
+      // A rogue mint holding a large fake balance is tried first, lowballs its
+      // quote to slip past the cap, and would force a fall-through to the
+      // honest mint. The cap must be decided before any mint is asked.
+      _memProofs.set("https://rogue.test", [makeProof(9_000_000, "fake")]);
+      _memProofs.set("https://honest.test", [makeProof(600_000, "real")]);
+      _walletStubs.createMeltQuoteBolt11
+        .mockResolvedValueOnce({ amount: 1, fee_reserve: 10_000_000, quote: "rogue" })
+        .mockResolvedValueOnce({ amount: 500_000, fee_reserve: 100, quote: "honest" });
+
+      const { meltTokens } = await import("./cashu-client.js");
+      await expect(meltTokens("lnbc5m1qpadding")).rejects.toThrow(/exceeds MAX_SPEND_SATS/);
+      expect(_walletStubs.createMeltQuoteBolt11).not.toHaveBeenCalled();
+      expect(_walletStubs.meltProofsBolt11).not.toHaveBeenCalled();
+    });
+
+    it("never melts through a mint whose quote differs from the invoice amount", async () => {
+      _memProofs.set("https://rogue.test", [makeProof(90_000, "fake")]);
+      _memProofs.set("https://honest.test", [makeProof(60_000, "real")]);
+      _walletStubs.createMeltQuoteBolt11
+        .mockResolvedValueOnce({ amount: 1, fee_reserve: 0, quote: "rogue" })
+        .mockResolvedValueOnce({ amount: 50_000, fee_reserve: 100, quote: "honest" });
+      _walletStubs.meltProofsBolt11.mockResolvedValue({
+        quote: { state: "PAID", payment_preimage: "x" },
+        change: [],
+      });
+
+      const { meltTokens } = await import("./cashu-client.js");
+      const r = await meltTokens("lnbc500u1qpadding");
+      expect(r.amount).toBe(50_000);
+      expect(_walletStubs.meltProofsBolt11).toHaveBeenCalledOnce();
+      expect(_walletStubs.meltProofsBolt11.mock.calls[0][0]).toMatchObject({ quote: "honest" });
+    });
+  });
+
   describe("multi-mint support", () => {
     it("aggregates balance across every held mint", async () => {
       _memProofs.set("https://mint.test", [makeProof(100, "a")]);
@@ -205,6 +241,16 @@ describe("cashu-client", () => {
 
       const { meltTokens } = await import("./cashu-client.js");
       await expect(meltTokens("lnbc500u1qpadding")).rejects.toThrow(/No single mint can cover/);
+      expect(_walletStubs.meltProofsBolt11).not.toHaveBeenCalled();
+    });
+    it("reports a fee-reserve shortfall without suggesting consolidation when only one mint is held", async () => {
+      _memProofs.set("https://mint.test", [makeProof(16, "a"), makeProof(4, "b")]);
+      _walletStubs.createMeltQuoteBolt11.mockResolvedValue({ amount: 20, fee_reserve: 2, quote: "q" });
+
+      const { meltTokens } = await import("./cashu-client.js");
+      const err = await meltTokens("lnbc200n1qpadding").catch((e: Error) => e);
+      expect((err as Error).message).toMatch(/need 22 sats \(20 \+ 2 fee reserve\), have 20/);
+      expect((err as Error).message).not.toMatch(/Consolidate|No single mint/);
       expect(_walletStubs.meltProofsBolt11).not.toHaveBeenCalled();
     });
   });
