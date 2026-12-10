@@ -63,8 +63,10 @@ vi.mock("@cashu/cashu-ts", async (importOriginal) => {
     receive(token: string | object, cfg?: object) {
       return _walletStubs.receive(token, cfg);
     }
-    createMeltQuoteBolt11(bolt11: string) {
-      return _walletStubs.createMeltQuoteBolt11(bolt11);
+    // Stubs speak plain numbers; the real v4 wallet returns Amount objects.
+    async createMeltQuoteBolt11(bolt11: string) {
+      const q = await _walletStubs.createMeltQuoteBolt11(bolt11);
+      return { ...q, amount: actual.Amount.from(q.amount), fee_reserve: actual.Amount.from(q.fee_reserve) };
     }
     selectProofsToSend(proofs: Proof[], _amount: number, _includeFees: boolean) {
       return { send: proofs, keep: [] as Proof[] };
@@ -79,11 +81,11 @@ vi.mock("@cashu/cashu-ts", async (importOriginal) => {
     // Shortcut decode: if the "token" is a plain JSON string wrapping
     // { mint, proofs }, return it as-is. Allows tests to hand-craft
     // tokens without running the real bech32 encoder.
-    getDecodedToken: (input: string) => {
+    getTokenMetadata: (input: string) => {
       if (typeof input === "string" && input.startsWith("{")) {
-        return JSON.parse(input);
+        return { mint: JSON.parse(input).mint };
       }
-      return actual.getDecodedToken(input);
+      return actual.getTokenMetadata(input);
     },
     getTokenMetadata: (input: string) => {
       if (typeof input === "string" && input.startsWith("{")) {
@@ -166,6 +168,25 @@ describe("cashu-client", () => {
       expect(result.paid).toBe(true);
       expect(result.amount).toBe(50_000);
       expect(_walletStubs.meltProofsBolt11).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("meltTokens fee reporting", () => {
+    it("reports inputs - amount - change, even when change exceeds fee_reserve", async () => {
+      // 1024 in, 1000 paid, 5 reserved; the mint returns 23 change (unused
+      // reserve plus denomination overshoot), so the real fee is 1. The old
+      // fee_reserve - change formula reported -18.
+      _memProofs.set("https://mint.test", [makeProof(1024, "one-k")]);
+      _walletStubs.createMeltQuoteBolt11.mockResolvedValue({ amount: 1000, fee_reserve: 5, quote: "q" });
+      _walletStubs.meltProofsBolt11.mockResolvedValue({
+        quote: { state: "PAID", payment_preimage: "x" },
+        change: [makeProof(16, "c16"), makeProof(4, "c4"), makeProof(2, "c2"), makeProof(1, "c1")],
+      });
+
+      const { meltTokens } = await import("./cashu-client.js");
+      const r = await meltTokens("lnbc10u1qpadding");
+      expect(r.amount).toBe(1000);
+      expect(r.fee).toBe(1);
     });
   });
 

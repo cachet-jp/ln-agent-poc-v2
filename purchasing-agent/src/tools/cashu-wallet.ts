@@ -214,7 +214,8 @@ export function registerCashuTools(server: McpServer): void {
                   quoteId: result.quoteId,
                   bolt11: result.bolt11,
                   amount: `${result.amount.toLocaleString()} sats`,
-                  expiry: new Date(result.expiry * 1000).toISOString(),
+                  expiry:
+                    result.expiry === null ? null : new Date(result.expiry * 1000).toISOString(),
                   message:
                     "Pay this Lightning invoice from any wallet. " +
                     "**Important**: to display the QR to the user, call render_qr with this bolt11 — " +

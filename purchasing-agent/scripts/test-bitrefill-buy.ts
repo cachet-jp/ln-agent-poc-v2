@@ -33,7 +33,7 @@ async function main() {
   console.log(`Paid: ${payResult.paid}`);
   console.log(`Amount: ${payResult.amount} sats`);
   console.log(`Fee: ${payResult.fee} sats`);
-  console.log(`Preimage: ${payResult.preimage.slice(0, 8)}… (redacted)`);
+  console.log(`Preimage: ${(payResult.preimage ?? "").slice(0, 8)}… (redacted)`);
 
   if (!payResult.paid) {
     throw new Error("Cashu melt failed");

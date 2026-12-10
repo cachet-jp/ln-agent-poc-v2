@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { randomBytes, hkdfSync } from "node:crypto";
+import { randomBytes, hkdfSync, createDecipheriv } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import type { Proof } from "@cashu/cashu-ts";
+import { Amount, type Proof } from "@cashu/cashu-ts";
 
 // ---------------------------------------------------------------------------
 // Mocks — must be declared before any module-under-test import
@@ -154,8 +154,38 @@ describe("cashu-store", () => {
       const loaded = await loadProofs(mint);
 
       expect(loaded).toHaveLength(1);
-      expect(loaded[0].amount).toBe(42);
+      expect(loaded[0].amount.toNumber()).toBe(42);
       expect(loaded[0].secret).toBe("secret-1");
+    });
+
+    it("keeps amounts as JSON numbers on disk and loads them as Amount", async () => {
+      // On-disk format must stay what cashu-ts 3.x wrote: existing stores load
+      // unchanged, and a rollback to the 3.x build can still read the file.
+      const { addProofs, loadProofs } = await import("./cashu-store.js");
+      const mint = "https://mint.test";
+      await addProofs(mint, [makeProof({ amount: Amount.from(64) as unknown as number, secret: "n" })]);
+
+      const payload = JSON.parse(await readFile(join(_tmpDir, "cashu-proofs.enc.json"), "utf-8"));
+      const decipher = createDecipheriv("aes-256-gcm", Buffer.from(_storeKey, "hex"), Buffer.from(payload.iv, "hex"));
+      decipher.setAuthTag(Buffer.from(payload.tag, "hex"));
+      const plain = JSON.parse(
+        Buffer.concat([decipher.update(Buffer.from(payload.data, "hex")), decipher.final()]).toString("utf-8"),
+      );
+      expect(plain[0].proofs[0].amount).toBe(64);
+
+      const loaded = await loadProofs(mint);
+      expect(loaded[0].amount).toBeInstanceOf(Amount);
+      expect(loaded[0].amount.toNumber()).toBe(64);
+    });
+
+    it("round-trips an amount above 2^53 without precision loss", async () => {
+      const { addProofs, loadProofs } = await import("./cashu-store.js");
+      const mint = "https://mint.test";
+      const big = 2n ** 60n + 1n;
+      await addProofs(mint, [makeProof({ amount: Amount.from(big) as unknown as number, secret: "big" })]);
+
+      const loaded = await loadProofs(mint);
+      expect(loaded[0].amount.toBigInt()).toBe(big);
     });
 
     it("data on disk is encrypted (not plain JSON)", async () => {
@@ -194,7 +224,7 @@ describe("cashu-store", () => {
       const loaded = await loadProofs(mint);
 
       expect(loaded).toHaveLength(1);
-      expect(loaded[0].amount).toBe(99);
+      expect(loaded[0].amount.toNumber()).toBe(99);
       expect(loaded[0].secret).toBe("derived-key-test");
     });
 
@@ -235,7 +265,7 @@ describe("cashu-store", () => {
 
       const loaded = await loadProofs(mint);
       expect(loaded).toHaveLength(3);
-      expect(loaded.map((p) => p.amount).sort((a, b) => a - b)).toEqual([10, 20, 30]);
+      expect(loaded.map((p) => p.amount.toNumber()).sort((a, b) => a - b)).toEqual([10, 20, 30]);
     });
 
     it("returns empty array for unknown mint", async () => {
@@ -252,8 +282,8 @@ describe("cashu-store", () => {
 
       expect(await loadProofs("https://mint-a.test")).toHaveLength(1);
       expect(await loadProofs("https://mint-b.test")).toHaveLength(1);
-      expect((await loadProofs("https://mint-a.test"))[0].amount).toBe(100);
-      expect((await loadProofs("https://mint-b.test"))[0].amount).toBe(200);
+      expect((await loadProofs("https://mint-a.test"))[0].amount.toNumber()).toBe(100);
+      expect((await loadProofs("https://mint-b.test"))[0].amount.toNumber()).toBe(200);
     });
   });
 
@@ -419,7 +449,7 @@ describe("cashu-store", () => {
       const loaded = await loadProofs(mint);
 
       expect(loaded).toHaveLength(1);
-      expect(loaded[0].amount).toBe(50);
+      expect(loaded[0].amount.toNumber()).toBe(50);
       expect(loaded[0].secret).toBe("new1");
     });
   });
@@ -445,7 +475,7 @@ describe("cashu-store", () => {
       const loaded = await loadProofs(mint);
       expect(loaded).toHaveLength(1);
       expect(loaded[0].secret).toBe("original");
-      expect(loaded[0].amount).toBe(777);
+      expect(loaded[0].amount.toNumber()).toBe(777);
     });
 
     it("preserves previous store when rename fails", async () => {
@@ -463,7 +493,7 @@ describe("cashu-store", () => {
       const loaded = await loadProofs(mint);
       expect(loaded).toHaveLength(1);
       expect(loaded[0].secret).toBe("before-fail");
-      expect(loaded[0].amount).toBe(500);
+      expect(loaded[0].amount.toNumber()).toBe(500);
     });
 
     it("cleans up tmp files when rename fails", async () => {

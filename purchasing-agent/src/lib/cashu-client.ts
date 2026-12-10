@@ -3,6 +3,8 @@ import {
   getEncodedToken,
   getTokenMetadata,
   type Token as CashuToken,
+  sumProofs,
+  Amount,
   CheckStateEnum,
   type Proof,
   type MeltQuoteBolt11Response,
@@ -84,8 +86,8 @@ export interface MintInvoiceResult {
   amount: number;
   /** QR code as PNG base64 data URL (data:image/png;base64,...) */
   qrDataUrl: string;
-  /** Quote expiry (unix timestamp) */
-  expiry: number;
+  /** Quote expiry (unix timestamp), or null when the mint sets none */
+  expiry: number | null;
 }
 
 export interface MintInvoiceCheckResult {
@@ -201,17 +203,17 @@ export async function meltTokens(bolt11: string): Promise<MeltResult> {
 
     // An honest mint quotes exactly the invoice amount; anything else means
     // the mint is lying about what it will pay, so never melt through it.
-    if (meltQuote.amount !== invoiceSats) {
+    if (!meltQuote.amount.equals(invoiceSats)) {
       shortfall = `mint ${cand.mintUrl}: quoted ${meltQuote.amount} sats for a ${invoiceSats} sat invoice (rejected)`;
       continue;
     }
 
-    const totalNeeded = meltQuote.amount + meltQuote.fee_reserve;
+    const totalNeeded = meltQuote.amount.add(meltQuote.fee_reserve);
 
     // 2. Load and select proofs for this mint
     const allProofs = await loadProofs(cand.mintUrl);
-    const totalAvailable = allProofs.reduce((sum, p) => sum + p.amount, 0);
-    if (totalAvailable < totalNeeded) {
+    const totalAvailable = sumProofs(allProofs);
+    if (totalAvailable.lessThan(totalNeeded)) {
       shortfall =
         `mint ${cand.mintUrl}: need ${totalNeeded} sats ` +
         `(${meltQuote.amount} + ${meltQuote.fee_reserve} fee reserve), have ${totalAvailable}`;
@@ -232,13 +234,20 @@ export async function meltTokens(bolt11: string): Promise<MeltResult> {
     const remainingProofs = [...proofsToKeep, ...meltResult.change];
     await saveProofs(cand.mintUrl, remainingProofs);
 
-    const actualFee = meltQuote.fee_reserve -
-      meltResult.change.reduce((sum, p) => sum + p.amount, 0);
+    // Fee is what left the wallet beyond the invoice amount. Change covers both
+    // the unused fee_reserve and any overshoot from proof denominations, so
+    // fee_reserve - change undercounts (and can go negative). Computed after the
+    // store write and in bigint, so a malformed change list can't throw before
+    // the remaining proofs are persisted.
+    const spent =
+      sumProofs(proofsToSend).toBigInt() - sumProofs(meltResult.change).toBigInt();
+    const feeBig = spent - meltQuote.amount.toBigInt();
+    const actualFee = feeBig > 0n ? Number(feeBig) : 0;
 
     return {
       paid: meltResult.quote.state === "PAID",
       preimage: meltResult.quote.payment_preimage,
-      amount: meltQuote.amount,
+      amount: invoiceSats,
       fee: actualFee,
       change: meltResult.change,
     };
@@ -267,11 +276,12 @@ export async function receiveTokens(encodedToken: string): Promise<ReceiveResult
   await assertStoreReady();
 
   // Some wallets (Minibits) emit cashuB tokens as indefinite-length CBOR,
-  // which cashu-ts 3.x rejects ("Unsupported length: 31") — re-frame first.
+  // which cashu-ts 3.x rejected ("Unsupported length: 31") — re-frame first.
   encodedToken = normalizeCashuTokenEncoding(encodedToken);
 
-  // Use getTokenMetadata to safely extract mint info without needing keysets.
-  // This handles both v1 (long keyset IDs) and v2 (short keyset IDs) tokens.
+  // Read only the mint before any wallet exists: full decoding needs the mint's
+  // keyset ids (v2 tokens carry short ones), and the mint URL must be vetted
+  // before we contact it.
   const meta = getTokenMetadata(encodedToken);
   const mintUrl = meta.mint;
   if (!mintUrl) {
@@ -287,9 +297,11 @@ export async function receiveTokens(encodedToken: string): Promise<ReceiveResult
   const wallet = await getCashuWallet(mintUrl);
 
   // DLEQ (NUT-12) is optional — many wallets (e.g. Minibits) send tokens
-  // without it. Enforce it only when the token carries DLEQ data, so present
-  // ones are verified but bare tokens still work; either way the mint swap
-  // below rejects forged proofs before they enter our store.
+  // without it. Require it only when every proof carries one, so present DLEQs
+  // are verified but bare tokens still work; either way the mint swap rejects
+  // forged proofs before they enter our store. The library separately verifies
+  // any DLEQ the mint attaches to the new signatures. Neither vouches for the
+  // mint itself: a mint the sender controls signs its own DLEQs.
   const allHaveDleq =
     meta.incompleteProofs.length > 0 && meta.incompleteProofs.every((p) => p.dleq);
   const newProofs = await wallet.receive(encodedToken, { requireDleq: allHaveDleq });
@@ -299,7 +311,7 @@ export async function receiveTokens(encodedToken: string): Promise<ReceiveResult
 
   return {
     proofs: newProofs,
-    amount: newProofs.reduce((sum, p) => sum + p.amount, 0),
+    amount: sumProofs(newProofs).toNumberUnsafe(),
     mintUrl,
   };
 }
@@ -355,7 +367,7 @@ export async function sendTokens(amountSats: number): Promise<SendResult> {
     // sendProofs are broken. Persist keepProofs so we don't compound the
     // loss by also dropping the change.
     await saveProofs(mintUrl, keepProofs);
-    const burnedAmount = sendProofs.reduce((sum, p) => sum + p.amount, 0);
+    const burnedAmount = sumProofs(sendProofs).toNumberUnsafe();
     throw new Error(
       `Cashu send failed self-swap verification: ${(err as Error).message}. ` +
         `${burnedAmount} sats may be stranded at the mint.`,
@@ -370,7 +382,7 @@ export async function sendTokens(amountSats: number): Promise<SendResult> {
 
   return {
     token,
-    amount: verifiedProofs.reduce((sum, p) => sum + p.amount, 0),
+    amount: sumProofs(verifiedProofs).toNumberUnsafe(),
   };
 }
 
@@ -396,7 +408,7 @@ export async function checkProofStates(): Promise<ProofStateResult[]> {
         ? allProofs[i].secret as string
         : JSON.stringify(allProofs[i].secret),
       state: s.state,
-      amount: allProofs[i].amount,
+      amount: Amount.from(allProofs[i].amount).toNumberUnsafe(),
     }));
     results.push(...mintResults);
 
@@ -479,7 +491,7 @@ export async function claimMintInvoice(quoteId: string, amountSats: number): Pro
     const proofs = await wallet.mintProofsBolt11(amountSats, quoteId);
     await addProofs(mintUrl, proofs);
 
-    const claimedAmount = proofs.reduce((sum, p) => sum + p.amount, 0);
+    const claimedAmount = sumProofs(proofs).toNumberUnsafe();
     return { quoteId, state: "ISSUED", claimed: true, amount: claimedAmount };
   }
 
@@ -489,9 +501,7 @@ export async function claimMintInvoice(quoteId: string, amountSats: number): Pro
 /** Get information about the configured Cashu mint. */
 export async function getMintInfo(): Promise<Record<string, unknown>> {
   const wallet = await getCashuWallet();
-  const info = wallet.getMintInfo();
-  // MintInfo wraps the raw data in _mintInfo
-  const raw = (info as any)._mintInfo ?? info;
+  const raw = wallet.getMintInfo().cache;
   return {
     name: raw.name,
     version: raw.version,

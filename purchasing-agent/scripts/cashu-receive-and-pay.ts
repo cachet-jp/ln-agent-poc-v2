@@ -19,6 +19,7 @@
  * DLEQ verification, encrypted proof store). No new crypto here.
  */
 import "dotenv/config";
+import { sumProofs } from "@cashu/cashu-ts";
 import {
   receiveTokens,
   meltTokens,
@@ -78,7 +79,7 @@ async function main(): Promise<void> {
     amount: melt.amount,
     fee: melt.fee,
     preimage: melt.preimage,
-    change: melt.change.reduce((sum, p) => sum + p.amount, 0),
+    change: sumProofs(melt.change).toNumberUnsafe(),
   });
 }
 
