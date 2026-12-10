@@ -231,6 +231,16 @@ describe("cashu-client", () => {
       await expect(meltTokens("lnbc500u1qpadding")).rejects.toThrow(/No single mint can cover/);
       expect(_walletStubs.meltProofsBolt11).not.toHaveBeenCalled();
     });
+    it("reports a fee-reserve shortfall without suggesting consolidation when only one mint is held", async () => {
+      _memProofs.set("https://mint.test", [makeProof(16, "a"), makeProof(4, "b")]);
+      _walletStubs.createMeltQuoteBolt11.mockResolvedValue({ amount: 20, fee_reserve: 2, quote: "q" });
+
+      const { meltTokens } = await import("./cashu-client.js");
+      const err = await meltTokens("lnbc200n1qpadding").catch((e: Error) => e);
+      expect((err as Error).message).toMatch(/need 22 sats \(20 \+ 2 fee reserve\), have 20/);
+      expect((err as Error).message).not.toMatch(/Consolidate|No single mint/);
+      expect(_walletStubs.meltProofsBolt11).not.toHaveBeenCalled();
+    });
   });
 
   describe("sendTokens self-swap verification", () => {

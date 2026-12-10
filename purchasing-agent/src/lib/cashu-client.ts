@@ -210,7 +210,9 @@ export async function meltTokens(bolt11: string): Promise<MeltResult> {
     const allProofs = await loadProofs(cand.mintUrl);
     const totalAvailable = allProofs.reduce((sum, p) => sum + p.amount, 0);
     if (totalAvailable < totalNeeded) {
-      shortfall = `mint ${cand.mintUrl}: need ${totalNeeded} sats, have ${totalAvailable}`;
+      shortfall =
+        `mint ${cand.mintUrl}: need ${totalNeeded} sats ` +
+        `(${meltQuote.amount} + ${meltQuote.fee_reserve} fee reserve), have ${totalAvailable}`;
       continue; // try the next mint
     }
 
@@ -240,6 +242,9 @@ export async function meltTokens(bolt11: string): Promise<MeltResult> {
     };
   }
 
+  if (candidates.length === 1) {
+    throw new Error(`Cannot pay this invoice — ${shortfall}.`);
+  }
   const total = candidates.reduce((sum, m) => sum + m.balance, 0);
   throw new Error(
     `No single mint can cover this invoice — Cashu can't combine balances across mints in one payment ` +
