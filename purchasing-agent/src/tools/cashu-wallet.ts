@@ -2,7 +2,6 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   getCashuBalance,
-  meltTokens,
   sendTokens,
   receiveTokens,
   checkProofStates,
@@ -10,6 +9,7 @@ import {
   createMintInvoice,
   claimMintInvoice,
 } from "../lib/cashu-client.js";
+import { payBolt11 } from "../lib/payment-strategy.js";
 import { jsonResponse, errorResponse, withErrorHandler } from "../lib/tool-helpers.js";
 import { renderTextQr } from "../lib/qr.js";
 
@@ -48,13 +48,17 @@ export function registerCashuTools(server: McpServer): void {
     },
     async ({ bolt11 }) =>
       withErrorHandler(async () => {
-        const result = await meltTokens(bolt11);
+        // User-paste flow: the user is the source of truth for the invoice, so
+        // no expectedSats. MAX_SPEND_SATS and preimage checks still apply.
+        const result = await payBolt11(bolt11);
         return {
-          success: result.paid,
+          success: true,
           amount: formatSats(result.amount),
-          fee: formatSats(result.fee),
-          preimage: result.preimage,
-          changeProofs: result.change.length,
+          fee: formatSats(result.fee ?? 0),
+          preimage: result.preimage || null,
+          ...(result.preimage
+            ? {}
+            : { warning: "Mint returned no preimage, so the payment could not be verified." }),
         };
       }),
   );
