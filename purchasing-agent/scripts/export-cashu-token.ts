@@ -16,7 +16,7 @@ import "dotenv/config";
 import { chmodSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getEncodedToken, CheckStateEnum, type ProofState } from "@cashu/cashu-ts";
+import { getEncodedToken, CheckStateEnum, sumProofs, type ProofState } from "@cashu/cashu-ts";
 import QRCode from "qrcode";
 import { getCashuWallet } from "../src/lib/cashu-client.js";
 import { loadProofs } from "../src/lib/cashu-store.js";
@@ -49,7 +49,7 @@ const wallet = await getCashuWallet();
 const states: ProofState[] = await wallet.checkProofsStates(stored);
 const proofs = stored.filter((_, i) => states[i].state === CheckStateEnum.UNSPENT);
 const spentCount = stored.length - proofs.length;
-const total = proofs.reduce((s, p) => s + p.amount, 0);
+const total = sumProofs(proofs).toNumberUnsafe();
 if (spentCount > 0) {
   console.log(`note: ${spentCount}/${stored.length} stored proofs are already SPENT (claimed) — exporting only the ${proofs.length} UNSPENT.`);
 }
@@ -68,7 +68,7 @@ console.log(`outDir:  ${outDir}\n`);
 
 for (let g = 0; g < groups.length; g++) {
   const sub = groups[g];
-  const subTotal = sub.reduce((s, p) => s + p.amount, 0);
+  const subTotal = sumProofs(sub).toNumberUnsafe();
   const token = getEncodedToken({ mint: mintUrl, proofs: sub });
   const pngPath = join(outDir, `${g + 1}of${groups.length}.png`);
   await QRCode.toFile(pngPath, token, { errorCorrectionLevel: "L", width: 700, margin: 2 });

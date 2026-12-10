@@ -12,7 +12,7 @@
  * So running it leaves the encrypted store byte-for-byte unchanged.
  */
 import "dotenv/config";
-import { CheckStateEnum, type ProofState } from "@cashu/cashu-ts";
+import { CheckStateEnum, sumProofs, type ProofState } from "@cashu/cashu-ts";
 import { getCashuWallet } from "../src/lib/cashu-client.js";
 import { loadProofs } from "../src/lib/cashu-store.js";
 
@@ -38,7 +38,7 @@ let unspent = 0,
   spentSats = 0,
   pendingSats = 0;
 for (let i = 0; i < proofs.length; i++) {
-  const amt = proofs[i].amount;
+  const amt = proofs[i].amount.toNumberUnsafe();
   switch (states[i].state) {
     case CheckStateEnum.UNSPENT:
       unspent++;
@@ -60,7 +60,7 @@ console.log(
     {
       mintUrl,
       proofCount: proofs.length,
-      totalSats: proofs.reduce((s, p) => s + p.amount, 0),
+      totalSats: sumProofs(proofs).toNumberUnsafe(),
       unspent: { proofs: unspent, sats: unspentSats },
       spent: { proofs: spent, sats: spentSats },
       pending: { proofs: pending, sats: pendingSats },
