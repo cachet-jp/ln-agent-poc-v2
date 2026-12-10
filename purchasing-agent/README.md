@@ -583,6 +583,51 @@ npx tsx scripts/cashu-pay-bolt11.ts <bolt11>
 npx tsx scripts/test-bitrefill-buy.ts
 ```
 
+### Testing against a test mint (no real sats)
+
+`https://testnut.cashu.space` is a public test mint running CDK. Its Lightning backend is fake: a top-up quote turns paid a few seconds after it is created, and a melt reports success without paying anyone. You can run top-up, payment and send/receive end to end without spending real sats.
+
+1. Keep test ecash apart from real ecash. Every mint shares one proof store, `data/cashu-proofs.enc.json`, and when the home mint can't cover a payment the wallet falls back to the other mints in that store. A test run could therefore spend real ecash. Test in a separate checkout (`git worktree add`), or rename the real store first:
+
+   ```bash
+   mv data/cashu-proofs.enc.json data/cashu-proofs.real.enc.json
+   ```
+
+   When you are done, delete the test store (testnut ecash has no value) and rename the real one back:
+
+   ```bash
+   rm data/cashu-proofs.enc.json
+   mv data/cashu-proofs.real.enc.json data/cashu-proofs.enc.json
+   ```
+
+2. Point the scripts at testnut. An exported variable takes precedence over `.env`:
+
+   ```bash
+   export CASHU_MINT_URL=https://testnut.cashu.space
+   ```
+
+3. Run the flow:
+
+   ```bash
+   npx tsx scripts/cashu-create-invoice.ts 200
+   # No need to pay — wait about 5 seconds for testnut to mark it paid
+   npx tsx scripts/cashu-claim-invoice.ts <quoteId> 200
+   npx tsx scripts/check-cashu-balance.ts
+   npx tsx scripts/cashu-pay-bolt11.ts <bolt11>
+   npx tsx scripts/check-cashu-proof-states.ts
+   ```
+
+   - For `cashu-pay-bolt11.ts`, use an unpaid invoice from another mint or Lightning wallet. testnut has already paid its own top-up invoices, so melting one fails with `Invoice already paid`. testnut also remembers every invoice it melts, so each invoice works only once.
+   - The balance should drop by exactly the invoice amount plus the reported fee. testnut charges an input fee, so this also checks the fee calculation.
+   - To test send/receive, set `CASHU_MINT_URL=https://testnut.cashu.space` in `.env`, start the MCP server, and pass the token from `cashu_send_tokens` to `cashu_receive_tokens`.
+
+testnut can't check everything:
+
+- **Preimage verification.** testnut returns no preimage, so the check in `payBolt11` never runs.
+- **The production mint's own behavior**, such as its fee reserve, and tokens made by other wallet apps.
+
+Check these with a small real payment before merging changes to the payment path. Pay an invoice from a wallet on a different mint, or from a plain Lightning wallet. When payer and payee share a mint, the mint settles internally and returns no preimage either.
+
 ---
 
 ## License

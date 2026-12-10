@@ -577,6 +577,51 @@ npx tsx scripts/cashu-pay-bolt11.ts <bolt11>
 npx tsx scripts/test-bitrefill-buy.ts
 ```
 
+### テスト用 mint でのテスト（本物の sats を使わない）
+
+`https://testnut.cashu.space` は、CDK で動いている公開のテスト用 mint です。Lightning の支払いは見せかけで、チャージ用の quote は作ってから数秒で「支払い済み」になり、melt は誰にも払わずに成功を返します。本物の sats を使わずに、チャージ・支払い・送受信を通しで試せます。
+
+1. テスト用の ecash を本物と混ぜないでください。proof のストア `purchasing-agent/data/cashu-proofs.enc.json` は全 mint で共通です。ホームの mint の残高で足りない支払いは、同じストアにある別の mint から払われます。そのため、テストのつもりで本物の ecash を使ってしまうことがあります。別のチェックアウト（`git worktree add`）で試すか、先に本物のストアの名前を変えてください。
+
+   ```bash
+   mv data/cashu-proofs.enc.json data/cashu-proofs.real.enc.json
+   ```
+
+   終わったら、テスト用のストアを消して（testnut の ecash に価値はありません）、本物のストアの名前を戻します。
+
+   ```bash
+   rm data/cashu-proofs.enc.json
+   mv data/cashu-proofs.real.enc.json data/cashu-proofs.enc.json
+   ```
+
+2. スクリプトが使う mint を testnut にします。export した変数は `.env` より優先されます。
+
+   ```bash
+   export CASHU_MINT_URL=https://testnut.cashu.space
+   ```
+
+3. 一通り動かします。
+
+   ```bash
+   npx tsx scripts/cashu-create-invoice.ts 200
+   # 支払いは不要。testnut が「支払い済み」にするまで 5 秒ほど待つ
+   npx tsx scripts/cashu-claim-invoice.ts <quoteId> 200
+   npx tsx scripts/check-cashu-balance.ts
+   npx tsx scripts/cashu-pay-bolt11.ts <bolt11>
+   npx tsx scripts/check-cashu-proof-states.ts
+   ```
+
+   - `cashu-pay-bolt11.ts` には別の mint や Lightning ウォレットで作った未払いの invoice を渡します。testnut 自身のチャージ用 invoice はすでに支払い済みなので、melt すると `Invoice already paid` で失敗します。testnut は一度 melt した invoice を覚えているので、同じ invoice は 1 回しか使えません。
+   - 残高は、invoice の金額と表示された手数料の合計だけ減るはずです。testnut は入力ごとに手数料を取るので、手数料の計算の確認にもなります。
+   - 送受信を試すときは、`.env` に `CASHU_MINT_URL=https://testnut.cashu.space` を書いて MCP サーバーを起動し、`cashu_send_tokens` で作ったトークンを `cashu_receive_tokens` に渡します。
+
+次の点は testnut では確かめられません。
+
+- **preimage の照合**: testnut は preimage を返さないので、`payBolt11` の照合が動きません。
+- **本番の mint に固有の動き**: 手数料の予備の額や、ほかのウォレットアプリが作るトークンの形式など。
+
+支払いまわりの変更をマージする前に、少額の本物の支払いでこれらを確かめてください。支払い先は別の mint のウォレットか、普通の Lightning ウォレットで作った invoice にします。払う側と受け取る側が同じ mint だと、mint の中で精算されて、やはり preimage が返りません。
+
 ---
 
 ## License
