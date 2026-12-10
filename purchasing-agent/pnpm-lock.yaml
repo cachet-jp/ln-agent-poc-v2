@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@cashu/cashu-ts':
-        specifier: 3.7.2
-        version: 3.7.2
+        specifier: 4.14.1
+        version: 4.14.1
       '@modelcontextprotocol/sdk':
         specifier: 1.27.1
         version: 1.27.1(zod@3.25.76)
@@ -45,10 +45,9 @@ importers:
 
 packages:
 
-  '@cashu/cashu-ts@3.7.2':
-    resolution: {integrity: sha512-85Mkf0R0pWaK9XOiQY7pCmPDeqaNaRYe6/TclBU5Q7rW7Z4GuxuEVup+ounNG6RTDo/tcYthJmN+Mg2hKB4sYQ==}
+  '@cashu/cashu-ts@4.14.1':
+    resolution: {integrity: sha512-sVtWlYh35aQuGwaHdcHDJcD8LstNsqZo38+HjJYzLwE3FohwIJWRVhJVnI0YwJ0y3s7eMwppo5SZmxD79iE8EA==}
     engines: {node: '>=22.4.0'}
-    deprecated: 'v3 long-term support ends at the v5 release. v3 cannot be brought to current spec without breaking changes: upgrade with npm i @cashu/cashu-ts@^4'
 
   '@esbuild/aix-ppc64@0.27.7':
     resolution: {integrity: sha512-EKX3Qwmhz1eMdEJokhALr0YiD0lhQNwDqkPYyPhiSwKrh7/4KRjQc04sZ8db+5DVVnZ1LmbNDI1uAMPEUBnQPg==}
@@ -1292,7 +1291,7 @@ packages:
 
 snapshots:
 
-  '@cashu/cashu-ts@3.7.2':
+  '@cashu/cashu-ts@4.14.1':
     dependencies:
       '@noble/curves': 2.5.0
       '@noble/hashes': 2.5.0

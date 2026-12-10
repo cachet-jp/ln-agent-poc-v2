@@ -10,7 +10,7 @@ import { readFile, open, mkdir, rename, unlink } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
-import type { Proof } from "@cashu/cashu-ts";
+import { Amount, normalizeProofAmounts, sumProofs, type Proof, type ProofLike } from "@cashu/cashu-ts";
 import { getCashuConfig } from "./cashu-config.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -105,6 +105,19 @@ interface StoreData {
   updatedAt: string;
 }
 
+type StoredData = Omit<StoreData, "proofs"> & { proofs: ProofLike[] };
+
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+
+// Keep amounts on disk as plain JSON numbers, as cashu-ts 3.x wrote them, so
+// existing stores load unchanged and an older build can still read a newer
+// store. Amount.toJSON() would write strings instead. Only values beyond 2^53,
+// which a number can't hold exactly, fall back to a decimal string.
+function toStoredProof(p: Proof): ProofLike {
+  const n = Amount.from(p.amount).toBigInt();
+  return { ...p, amount: n <= MAX_SAFE ? Number(n) : n.toString() };
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -133,7 +146,8 @@ async function readStore(): Promise<StoreData[]> {
     const raw = await readFile(STORE_FILE, "utf-8");
     const payload: EncryptedPayload = JSON.parse(raw);
     const decrypted = decrypt(payload);
-    return JSON.parse(decrypted) as StoreData[];
+    const stored = JSON.parse(decrypted) as StoredData[];
+    return stored.map((d) => ({ ...d, proofs: normalizeProofAmounts(d.proofs) }));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
       return [];
@@ -144,7 +158,8 @@ async function readStore(): Promise<StoreData[]> {
 
 async function writeStore(data: StoreData[]): Promise<void> {
   await ensureDataDir();
-  const plaintext = JSON.stringify(data, null, 2);
+  const stored: StoredData[] = data.map((d) => ({ ...d, proofs: d.proofs.map(toStoredProof) }));
+  const plaintext = JSON.stringify(stored, null, 2);
   const payload = encrypt(plaintext);
   // Atomic + durable write: stage to tmp, fsync the data to stable storage,
   // then rename. POSIX rename is atomic on the same filesystem, so readers see
@@ -230,7 +245,7 @@ export async function removeProofs(mintUrl: string, spentSecrets: string[]): Pro
 /** Get total balance (sum of proof amounts) for a mint. */
 export async function getTotalBalance(mintUrl: string): Promise<number> {
   const proofs = await loadProofs(mintUrl);
-  return proofs.reduce((sum, p) => sum + p.amount, 0);
+  return sumProofs(proofs).toNumberUnsafe();
 }
 
 export interface MintBalance {
@@ -245,7 +260,7 @@ export async function getMintBalances(): Promise<MintBalance[]> {
   return data
     .map((d) => ({
       mintUrl: d.mintUrl,
-      balance: d.proofs.reduce((sum, p) => sum + p.amount, 0),
+      balance: sumProofs(d.proofs).toNumberUnsafe(),
       proofCount: d.proofs.length,
     }))
     .filter((m) => m.proofCount > 0);
