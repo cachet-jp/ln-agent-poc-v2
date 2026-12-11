@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@cashu/cashu-ts": "4.14.1",
-    "@modelcontextprotocol/sdk": "1.27.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "dotenv": "^16.4.7",
     "playwright": "^1.50.1",
     "qrcode": "^1.5.4",
