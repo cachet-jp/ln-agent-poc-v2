@@ -45,7 +45,7 @@ export interface CashuBalanceInfo {
 export interface MeltResult {
   /** Whether the payment was successful */
   paid: boolean;
-  /** Payment preimage (proof of payment) */
+  /** Payment preimage; null when the mint returned none or cashu-ts dropped one that didn't match the invoice */
   preimage: string | null;
   /** Amount paid in sats */
   amount: number;
