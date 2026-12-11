@@ -21,11 +21,15 @@ export interface PayBolt11Result {
  * invoice and have it paid silently. User-paste flows (where the user IS the
  * source of truth for the invoice) may omit it.
  *
- * The returned preimage is verified against the invoice's payment hash. A mint
- * that reports PAID with a preimage that doesn't hash to it never paid — a
- * rogue mint (any mint a received token pointed at can be picked to pay) could
- * otherwise fake success. A missing preimage is passed through as "" and
- * callers that need proof of payment must refuse it.
+ * A missing preimage is passed through as "" and callers that need proof of
+ * payment must refuse it. Honest mints omit it too (e.g. when payer and payee
+ * share the mint and it settles internally), and a rogue mint (any mint a
+ * received token pointed at can be picked to pay) can fake success simply by
+ * omitting it, so "" is never proof of payment.
+ *
+ * cashu-ts 4.x already replaces a preimage that doesn't match the invoice with
+ * null, so a forged preimage arrives here as "" rather than as a mismatch. The
+ * hash check below is a second layer in case that library behavior changes.
  */
 export async function payBolt11(
   bolt11: string,
