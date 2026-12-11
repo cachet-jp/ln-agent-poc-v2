@@ -12,7 +12,7 @@ V-Preca ギフトコードの使い道は 2 つある。**どちらかをユー�
 
 ## 0. 前提: purchasing-agent 拡張が必要
 
-このスキルは MCP サーバー `purchasing-agent` のツールを呼ぶ。goose に未登録なら**ツールが無いので先に登録する**。
+このスキルは MCP サーバー `purchasing-agent` のツールを呼ぶ。goose に未登録ならツールが無いので、下の設定をユーザーに見せて、ユーザー自身に `~/.config/goose/config.yaml` へ追加してもらう。**エージェントがこの設定ファイルを書き換えない。** `purchasing-agent` は支払いのできる MCP サーバーなので、登録するかどうかはユーザーが決める。設定を見せたら、そこで止まる。
 
 ```yaml
 # ~/.config/goose/config.yaml の extensions: 配下に追加
@@ -23,13 +23,15 @@ V-Preca ギフトコードの使い道は 2 つある。**どちらかをユー�
     cmd: bash
     args:
     - -ilc
-    - cd /Users/kohei/work/ln-agent-poc-v2/purchasing-agent && exec pnpm dev
+    - cd <repo>/purchasing-agent && exec pnpm dev
     envs:
       NODE_ENV: development
     timeout: 300
     description: Bitcoin Lightning でギフトカード等を購入する（Cashu / UseBitcoin / Bitrefill / V-Preca）
     bundled: false
 ```
+
+`<repo>` はこのリポジトリを clone した場所の絶対パスに置き換える。goose はリポジトリ直下を作業ディレクトリにして動くわけではないので、相対パスは使えない。
 
 **ツール名は環境で変わる**。`vpreca_open_inquiry_page` そのままか、`purchasing-agent__vpreca_open_inquiry_page` のように拡張名で前置されることがある。ハードコードせず、手元で使えるツール一覧から `vpreca_` を含むものを探して呼ぶ。見つからなければ「purchasing-agent 拡張が未登録」と報告して止まる。推測で別のツールを代用しない。
 
@@ -122,7 +124,11 @@ V-Preca アプリにチャージする手順:
 ```
 ※ この方法ではエージェントが利用規約に自動同意してカード情報を取得します。
   ご自身で規約を確認したい場合は、照会ページを開く方法をご利用ください。
+
+規約への自動同意を含めて、このまま取得してよいですか？ (はい / いいえ)
 ```
+
+**「はい」とはっきり返ってくるまで `vpreca_inquiry` を呼ばない。** 返事がない・曖昧なときは呼ばず、照会ページを開く方法（3-2）を案内する。
 
 `giftCode` / `cardLast4` で呼び、結果表示時は**カード番号より前に** `terms_url` / `notice` を必ず出す。
 
@@ -145,11 +151,9 @@ V-Preca アプリにチャージする手順:
 
 ## 5. 失敗したときの切り分け
 
-照会ページが開けない／`vpreca_inquiry` が失敗したら、**原因を決めつけずに `vpreca-status` スキルで切り分ける**。
+照会ページが開けない／`vpreca_inquiry` が失敗したら、**原因を決めつけずに切り分ける**。`vpreca-status` スキルが使える環境なら、それで調べる。このリポジトリには入っていないので、無ければ使わず、エラーの内容と下の表で判断する。
 
-```
-/usr/bin/python3 -I /Users/kohei/.claude/skills/vpreca-status/check.py
-```
+`vpreca-status` の出力の読み方:
 
 | 出力 | 意味 | 言うこと |
 |---|---|---|
