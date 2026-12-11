@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository.
 
 Bitcoin Lightning 決済で商品を購入する MCP エージェント。主要コンポーネントは `purchasing-agent/` ディレクトリに全て入っています。
 
-**Stack**: TypeScript (Node 20+), pnpm, MCP SDK (`@modelcontextprotocol/sdk`), `@cashu/cashu-ts`, Playwright (V-Preca inquiry のみ), `zod`, `vitest`.
+**Stack**: TypeScript (Node 22.12+), pnpm, MCP SDK (`@modelcontextprotocol/sdk`), `@cashu/cashu-ts`, Playwright (V-Preca inquiry のみ), `zod`, `vitest`.
 
 ## Layout
 

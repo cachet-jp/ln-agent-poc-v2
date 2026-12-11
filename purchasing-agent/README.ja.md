@@ -98,11 +98,11 @@ export PATH="$VOLTA_HOME/bin:$PATH"
 **Node + pnpm を導入**:
 
 ```bash
-volta install node@20      # Node 20 以上が必須 (engines.node: ">=20.0.0")
+volta install node@22      # Node 22.12 以上が必須 (engines.node: ">=22.12.0")
 volta install pnpm
 ```
 
-リポジトリ直下に降りた時に `node -v` / `pnpm -v` がそれぞれ表示されれば OK です。Volta を使わない場合でも、Node 20+ と pnpm が `PATH` に通っていれば動作します。
+リポジトリ直下に降りた時に `node -v` / `pnpm -v` がそれぞれ表示されれば OK です。Volta を使わない場合でも、Node 22.12+ と pnpm が `PATH` に通っていれば動作します。
 
 ### A-2. インストール
 
