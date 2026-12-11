@@ -22,9 +22,10 @@ All purchases are paid from Cashu ecash via Lightning.
 
 ## For international users
 
-Most UseBitcoin.jp products are usable only inside Japan, but two of them are practical for international users:
+Most UseBitcoin.jp products are usable only inside Japan, but three of them are practical for international users:
 
-- **V-Preca**: A Visa prepaid card. You can register it with Google Pay and tap-to-pay anywhere Visa contactless is accepted, including outside Japan.
+- **V-Preca**: A Visa prepaid card. You can register it with Google Pay and tap-to-pay anywhere Visa contactless is accepted. The gift needs no app and no account registration, so you can use it without handing over extra personal information.
+- **QUO Card Pay**: A digital gift for spending at shops in Japan, handy when you visit: convenience stores, drugstores, cafes, bookstores, electronics stores and more. Open the gift URL in your phone's browser and show the barcode at the register. No app, account, signature or ID is needed. The companion app was renamed from "QUO Card Pay app" to "QUO app" on 2026-10-19; the gift itself is still called QUO Card Pay.
 - **BitCash**: Widely accepted by Japanese online games, digital content stores, and adult content sites — useful from anywhere as long as the merchant accepts it.
 
 For everything else (Amazon vouchers, Google Play, Netflix, Steam, App Store, Uber, eSIM data plans, and so on, in 180+ countries), use Bitrefill.
