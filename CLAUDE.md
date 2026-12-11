@@ -18,7 +18,7 @@ Bitcoin Lightning 決済で商品を購入する MCP エージェント。主要
 ```bash
 cd purchasing-agent
 pnpm install
-pnpm run lint     # tsc --noEmit
+pnpm run lint     # type-check src/ and scripts/
 pnpm test         # vitest run
 pnpm dev          # tsx src/server.ts (MCP stdio server)
 ```

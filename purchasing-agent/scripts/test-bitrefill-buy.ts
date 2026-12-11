@@ -6,7 +6,7 @@
  * Usage: npx tsx scripts/test-bitrefill-buy.ts
  */
 import "dotenv/config";
-import { createInvoice, waitForInvoicePaid, unsealOrder } from "../src/lib/bitrefill-client.js";
+import { createInvoice, waitForInvoicePaid } from "../src/lib/bitrefill-client.js";
 import { meltTokens, getCashuBalance } from "../src/lib/cashu-client.js";
 
 async function main() {
@@ -39,24 +39,16 @@ async function main() {
     throw new Error("Cashu melt failed");
   }
 
-  // 3. Wait for Bitrefill to confirm
+  // 3. Wait for Bitrefill to confirm; the order comes back with its redemption info.
   console.log("\n=== Step 3: Wait for confirmation ===");
-  const paidInvoice = await waitForInvoicePaid(invoice.id);
+  const { invoice: paidInvoice, order } = await waitForInvoicePaid(invoice.id);
   console.log(`Invoice status: ${paidInvoice.status}`);
-  console.log(`Order ID: ${paidInvoice.orderId}`);
-
-  // 4. Unseal order to get redemption code
-  if (paidInvoice.orderId) {
-    console.log("\n=== Step 4: Unseal order ===");
-    const order = await unsealOrder(paidInvoice.orderId);
-    console.log(`Order status: ${order.status}`);
-    if (order.items?.length) {
-      for (const item of order.items) {
-        console.log(`  Product: ${item.productName}`);
-        const secret = item.code || item.pin;
-        console.log(`  Code/PIN: ${secret ? `received (${secret.length} chars, not logged)` : "none"}`);
-      }
-    }
+  console.log(`Order ID: ${order.id ?? paidInvoice.orderId ?? "unknown"}`);
+  console.log(`Order status: ${order.status}`);
+  for (const item of order.items ?? []) {
+    console.log(`  Product: ${item.productName}`);
+    const secret = item.code || item.pin;
+    console.log(`  Code/PIN: ${secret ? `received (${secret.length} chars, not logged)` : "none"}`);
   }
 
   // 5. Final balance
