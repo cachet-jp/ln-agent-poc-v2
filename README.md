@@ -107,11 +107,11 @@ export PATH="$VOLTA_HOME/bin:$PATH"
 **Install Node and pnpm**:
 
 ```bash
-volta install node@20      # Node 20+ required (engines.node: ">=20.0.0")
+volta install node@22      # Node 22.12+ required (engines.node: ">=22.12.0")
 volta install pnpm
 ```
 
-Running `node -v` and `pnpm -v` inside the repo should print versions. If you'd rather not use Volta, any Node 20+ and pnpm on your `PATH` will work.
+Running `node -v` and `pnpm -v` inside the repo should print versions. If you'd rather not use Volta, any Node 22.12+ and pnpm on your `PATH` will work.
 
 ### A-2. Install
 
