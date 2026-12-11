@@ -555,7 +555,7 @@ pnpm dev          # tsx watch mode
 pnpm build        # TypeScript compile
 pnpm start        # 本番起動
 pnpm test         # vitest
-pnpm lint         # tsc --noEmit
+pnpm lint         # src/ と scripts/ の型チェック
 ```
 
 ### ヘルパースクリプト

@@ -19,7 +19,7 @@ cp .env.example .env               # Fill in USEBITCOIN_API_KEY, CASHU_MINT_URL,
 
 ```bash
 cd purchasing-agent
-pnpm run lint     # tsc --noEmit
+pnpm run lint     # type-check src/ and scripts/
 pnpm test         # vitest
 pnpm dev          # tsx watch mode
 ```
