@@ -16,7 +16,7 @@
     "lint": "tsc --noEmit && tsc -p tsconfig.scripts.json"
   },
   "dependencies": {
-    "@cashu/cashu-ts": "4.14.1",
+    "@cashu/cashu-ts": "4.15.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "dotenv": "^16.4.7",
     "playwright": "^1.50.1",
